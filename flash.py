@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download and install Nothing OS 5.0 for Pixel 7 on Linux or Windows."""
+"""Download and install Nothing OS 5.0 for Pixel 7 on Linux, macOS, or Windows."""
 import argparse
 import hashlib
 import json
@@ -22,6 +22,29 @@ if sys.version_info < (3, 11):
 
 ROOT = Path(__file__).resolve().parent
 PARTITIONS = {"system_a", "system_ext_a", "product_a", "vbmeta_a"}
+MIN_BATTERY_PERCENT = 50
+MIN_BATTERY_MV = 3800
+
+PLATFORM_TOOLS = {
+    "Linux": {
+        "file": "platform-tools_r34.0.5-linux.zip",
+        "size": 6333075,
+        "sha256": "362f8f6218af0f4c61e5aaafb8e255a426c7a0ee00127dfab7371775081d3124",
+        "arches": ("amd64", "x86_64"),
+    },
+    "Windows": {
+        "file": "platform-tools_r34.0.5-windows.zip",
+        "size": 5909544,
+        "sha256": "3f8320152704377de150418a3c4c9d07d16d80a6c0d0d8f7289c22c499e33571",
+        "arches": ("amd64", "x86_64"),
+    },
+    "Darwin": {
+        "file": "platform-tools_r34.0.5-darwin.zip",
+        "size": 11194858,
+        "sha256": "b2c9757744a9d01fcc616b893ac6236233caf1bdf2ef384d73371ab68bfc4a43",
+        "arches": ("arm64", "x86_64"),
+    },
+}
 
 REPOSITORY = "riffifi/nothing-os5-pixel7"
 RELEASE_DATA = {'name': 'Nothing OS 5.0 for Pixel 7',
@@ -114,13 +137,59 @@ class Fastboot:
                 return line[len(name) + 2:].strip()
         raise ValueError(f"fastboot did not report {name}")
 
+    def try_getvar(self, name):
+        try:
+            return self.getvar(name)
+        except (KeyError, ValueError, RuntimeError):
+            return None
+
     def expect(self, name, expected):
         actual = self.getvar(name)
         if actual != expected:
             raise ValueError(f"{name}: expected {expected}, got {actual}")
 
 
-def check_device(fb, release):
+def safe_getvar(fb, name):
+    if hasattr(fb, "try_getvar"):
+        return fb.try_getvar(name)
+    try:
+        return fb.getvar(name)
+    except (KeyError, ValueError, RuntimeError):
+        return None
+
+
+def check_battery(fb, allow_low_battery=False):
+    if allow_low_battery:
+        return
+    soc_ok = safe_getvar(fb, "battery-soc-ok")
+    if soc_ok is not None and soc_ok.lower() == "no":
+        raise ValueError("Battery state of charge is too low for flashing; charge above 50% first")
+    level_raw = safe_getvar(fb, "battery-level")
+    if level_raw is not None:
+        match = re.fullmatch(r"(\d+)%?", level_raw.strip())
+        if match and int(match.group(1)) < MIN_BATTERY_PERCENT:
+            raise ValueError(f"Battery level {match.group(1)}% is below {MIN_BATTERY_PERCENT}% safety minimum")
+    voltage_raw = safe_getvar(fb, "battery-voltage")
+    if voltage_raw is not None:
+        match = re.fullmatch(r"(\d+)\s*(?:mV)?", voltage_raw.strip(), re.IGNORECASE)
+        if match and int(match.group(1)) < MIN_BATTERY_MV:
+            raise ValueError(f"Battery voltage {match.group(1)} mV is below {MIN_BATTERY_MV} mV safety minimum")
+
+
+def check_slot_b_lifeline(fb):
+    unbootable_b = safe_getvar(fb, "slot-unbootable:b")
+    successful_b = safe_getvar(fb, "slot-successful:b")
+    warnings = []
+    if unbootable_b is not None and unbootable_b.lower() == "yes":
+        warnings.append("Slot B is marked unbootable (slot-unbootable:b=yes)")
+    if successful_b is not None and successful_b.lower() != "yes":
+        warnings.append(f"Slot B is not marked successful (slot-successful:b={successful_b})")
+    if warnings:
+        print("WARNING: " + "; ".join(warnings) + ". Flash stock DP11.260918.006 to Slot B first if you want instant Slot B fallback.", flush=True)
+    return warnings
+
+
+def check_device(fb, release, allow_low_battery=False):
     for name, expected in (
         ("product", release["device"]),
         ("version-bootloader", release["bootloader"]),
@@ -129,10 +198,13 @@ def check_device(fb, release):
         ("snapshot-update-status", "none"),
     ):
         fb.expect(name, expected)
+    check_battery(fb, allow_low_battery=allow_low_battery)
+    check_slot_b_lifeline(fb)
 
 
 def resize_plan(fb, images):
     shrink, grow = [], []
+    net_delta = 0
     for image in images:
         if image["partition"] == "vbmeta_a":
             continue
@@ -140,29 +212,45 @@ def resize_plan(fb, images):
         if not re.fullmatch(r"0x[0-9a-fA-F]+", raw):
             raise ValueError(f"Invalid partition size: {raw}")
         current = int(raw, 16)
+        net_delta += image["size"] - current
         if current > image["size"]:
             shrink.append(image)
         elif current < image["size"]:
             grow.append(image)
+    super_raw = safe_getvar(fb, "partition-size:super")
+    if super_raw is not None and re.fullmatch(r"0x[0-9a-fA-F]+", super_raw):
+        super_bytes = int(super_raw, 16)
+        total_port = sum(i["size"] for i in images if i["partition"] != "vbmeta_a")
+        if total_port >= super_bytes:
+            raise ValueError(f"Port partitions ({total_port} bytes) exceed super size ({super_bytes} bytes)")
     return shrink + grow
 
 
-def install(fb, release, root, clean):
-    check_device(fb, release)
-    if fb.getvar("is-userspace") != "no":
-        raise ValueError("Start in bootloader fastboot, not fastbootd")
+def install(fb, release, root, clean, allow_low_battery=False):
+    check_device(fb, release, allow_low_battery=allow_low_battery)
+    userspace = fb.getvar("is-userspace")
+    if userspace not in ("no", "yes"):
+        raise ValueError(f"Unexpected fastboot is-userspace state: {userspace}")
     if not sys.stdin.isatty():
         raise ValueError("Run interactively to confirm the base build and data handling")
     action = "ERASE" if clean else "UPDATE"
     expected = f"{action} panther {release['base_build']}"
-    print("First installation erases all phone data." if clean else
-          "Update mode is only for an existing installation of this port.")
+    if clean:
+        print("First installation erases all phone data.")
+    else:
+        print("Update mode is only for an existing installation of this port.")
+        print("WARNING: Running --update over stock Android will cause bootloops due to incompatible /data.")
     print("The exact Google base must already be installed on slot A.")
     if input(f"Type {expected}: ").strip() != expected:
         raise ValueError("Confirmation did not match")
+    if userspace == "yes":
+        print("Device is currently in fastbootd; rebooting to bootloader first...", flush=True)
+        fb.run("reboot", "bootloader")
+        fb.expect("is-userspace", "no")
+        check_device(fb, release, allow_low_battery=allow_low_battery)
     fb.run("reboot", "fastboot")
     fb.expect("is-userspace", "yes")
-    check_device(fb, release)
+    check_device(fb, release, allow_low_battery=allow_low_battery)
     # Read every size first; shrink before growing. Never delete other partitions.
     for image in resize_plan(fb, release["images"]):
         fb.run("resize-logical-partition", image["partition"], str(image["size"]))
@@ -171,7 +259,7 @@ def install(fb, release, root, clean):
             fb.run("-S", "16M", "flash", image["partition"],
                    str(root / image["file"]), timeout=600)
     fb.run("reboot", "bootloader")
-    check_device(fb, release)
+    check_device(fb, release, allow_low_battery=allow_low_battery)
     fb.run("--disable-verity", "--disable-verification", "flash", "vbmeta_a",
            str(root / "vbmeta.img"))
     if clean:
@@ -257,23 +345,28 @@ def platform_tools(root):
             raise ValueError("FASTBOOT does not point to an executable")
         return executable
     system = platform.system()
-    if system not in ("Windows", "Linux"):
-        raise ValueError("Automatic setup supports Windows and Linux")
-    if platform.machine().lower() not in ("amd64", "x86_64"):
-        raise ValueError("Automatic Platform Tools setup requires a 64-bit Intel/AMD computer")
+    if system not in PLATFORM_TOOLS:
+        raise ValueError("Automatic setup supports Linux, macOS, and Windows")
+    info = PLATFORM_TOOLS[system]
+    machine = platform.machine().lower()
+    if machine not in info["arches"]:
+        raise ValueError(f"Unsupported architecture {machine} for {system}; set FASTBOOT to a local fastboot executable")
     tools = root / ".tools"
     # Use the version used for this port, avoiding the observed fastboot 37 USB failures.
-    suffix = "windows" if system == "Windows" else "linux"
-    archive = tools / f"platform-tools_r34.0.5-{suffix}.zip"
+    archive = tools / info["file"]
     binary = tools / "platform-tools" / ("fastboot.exe" if system == "Windows" else "fastboot")
     if not binary.exists():
-        download(f"https://dl.google.com/android/repository/{archive.name}", archive)
+        download(f"https://dl.google.com/android/repository/{archive.name}",
+                 archive, sha256=info["sha256"], size=info["size"])
         extract_zip(archive, tools)
-        if system == "Linux":
+        if system in ("Linux", "Darwin"):
             for name in ("fastboot", "adb", "mke2fs", "make_f2fs", "make_f2fs_casefold"):
                 path = tools / "platform-tools" / name
                 if path.exists():
                     path.chmod(path.stat().st_mode | 0o111)
+        if system == "Darwin" and shutil.which("xattr"):
+            subprocess.run(["xattr", "-dr", "com.apple.quarantine", str(tools / "platform-tools")],
+                           capture_output=True, text=True)
     if not binary.exists():
         raise ValueError("Downloaded Platform Tools does not contain fastboot")
     return str(binary)
@@ -287,7 +380,7 @@ def zstandard_module(root):
         return importlib.import_module("zstandard")
     except ImportError:
         pass
-    # Bootstrap pip from its wheel so Linux does not need pip/venv system packages.
+    # Bootstrap pip from its wheel so Linux/macOS do not need pip/venv system packages.
     pip_version = "25.3"
     request = urllib.request.Request(f"https://pypi.org/pypi/pip/{pip_version}/json",
                                      headers={"User-Agent": "Pixel7-ROM-Installer/27"})
@@ -320,8 +413,19 @@ def prepare_images(release, root):
         if path.exists():
             raise ValueError(f"Existing image differs: {path}. Remove it to download a fresh copy.")
         pending.append(image)
+    if not pending:
+        return
+    compressed_meta = release.get("compressed")
+    downloads_url = release.get("downloads_url")
+    if compressed_meta is None:
+        if str(release.get("version")) != str(RELEASE_DATA["version"]):
+            raise ValueError("Custom release.json requires 'compressed' metadata or pre-extracted verified images")
+        compressed_meta = COMPRESSED
+        downloads_url = downloads_url or DOWNLOADS
+    elif not downloads_url:
+        downloads_url = DOWNLOADS
     needed = sum(i["size"] for i in pending)
-    needed += sum(COMPRESSED[i["file"] + ".zst"]["size"] for i in pending if i["file"] != "vbmeta.img")
+    needed += sum(compressed_meta[i["file"] + ".zst"]["size"] for i in pending if i["file"] != "vbmeta.img")
     if shutil.disk_usage(root).free < needed + 256 * 1024**2:
         raise ValueError(f"Allow {(needed / 1024**3) + 0.25:.1f} GiB of free space for downloads and images")
     decoder = zstandard_module(root) if any(i["file"] != "vbmeta.img" for i in pending) else None
@@ -330,16 +434,16 @@ def prepare_images(release, root):
         partial = target.with_name(target.name + ".part")
         try:
             if image["file"] == "vbmeta.img":
-                archive = download(DOWNLOADS + "nothing-os5-panther-v27-installer.zip",
-                                   root / ".downloads" / "nothing-os5-panther-v27-installer.zip")
+                zip_name = f"nothing-os5-panther-v{release['version']}-installer.zip"
+                archive = download(downloads_url + zip_name, root / ".downloads" / zip_name)
                 with zipfile.ZipFile(archive) as source:
                     if source.getinfo("vbmeta.img").file_size != image["size"]:
                         raise ValueError("vbmeta size mismatch in installer ZIP")
                     partial.write_bytes(source.read("vbmeta.img"))
             else:
                 name = image["file"] + ".zst"
-                metadata = COMPRESSED[name]
-                archive = download(DOWNLOADS + name, root / ".downloads" / name,
+                metadata = compressed_meta[name]
+                archive = download(downloads_url + name, root / ".downloads" / name,
                                    metadata["sha256"], metadata["size"])
                 print(f"Extracting {image['file']}...", flush=True)
                 written = 0
@@ -358,7 +462,13 @@ def prepare_images(release, root):
             partial.unlink(missing_ok=True)
 
 
-def choose_serial(executable, requested=None):
+def _adb_getprop(adb, serial, prop):
+    result = subprocess.run([str(adb), "-s", serial, "shell", "getprop", prop],
+                            capture_output=True, text=True, timeout=20, check=True)
+    return result.stdout.strip()
+
+
+def choose_serial(executable, requested=None, allow_adb_reboot=True, require_nothing_os=False):
     result = subprocess.run([executable, "devices"], capture_output=True, text=True, timeout=20, check=True)
     devices = [line.split()[0] for line in result.stdout.splitlines()
                if len(line.split()) >= 2 and line.split()[1] == "fastboot"]
@@ -376,11 +486,16 @@ def choose_serial(executable, requested=None):
                 authorized = [serial for serial in authorized if serial == requested]
             if len(authorized) == 1:
                 serial = authorized[0]
-                result = subprocess.run([str(adb), "-s", serial, "shell", "getprop",
-                                         "ro.product.vendor.device"], capture_output=True,
-                                        text=True, timeout=20, check=True)
-                if result.stdout.strip() != "panther":
+                if _adb_getprop(adb, serial, "ro.product.vendor.device") != "panther":
                     raise ValueError("The connected Android device is not a Pixel 7")
+                if require_nothing_os:
+                    nothing_ver = _adb_getprop(adb, serial, "ro.build.nothing.version").lower()
+                    display_id = _adb_getprop(adb, serial, "ro.build.display.id").lower()
+                    brand = _adb_getprop(adb, serial, "ro.product.system.brand").lower()
+                    if "nothing" not in nothing_ver and "nothing" not in brand and not display_id.startswith("c5."):
+                        raise ValueError("Connected Pixel 7 does not appear to run Nothing OS; use --install instead of --update (or pass --force-update)")
+                if not allow_adb_reboot:
+                    raise ValueError("Pixel 7 is booted in Android (ADB); reboot to bootloader fastboot first (`adb reboot bootloader`) before running --check")
                 print("Rebooting the Pixel 7 to bootloader fastboot...", flush=True)
                 subprocess.run([str(adb), "-s", serial, "reboot", "bootloader"], check=True, timeout=30)
                 deadline = time.monotonic() + 90
@@ -404,29 +519,40 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--verify-only", action="store_true", help="check images without USB access")
-    mode.add_argument("--check", metavar="SERIAL", nargs="?", const="auto", help="check device without writes")
+    mode.add_argument("--check", metavar="SERIAL", nargs="?", const="auto", help="check device without downloads or writes")
     mode.add_argument("--install", metavar="SERIAL", nargs="?", const="auto", help="first installation; erases phone data (default)")
     mode.add_argument("--update", metavar="SERIAL", nargs="?", const="auto", help="update this port; preserves phone data")
     mode.add_argument("--download-only", action="store_true", help="download and verify images without USB access")
     parser.add_argument("--directory", type=Path, default=ROOT, help="image/download directory")
+    parser.add_argument("--allow-low-battery", action="store_true", help="skip the 50%% battery safety check")
+    parser.add_argument("--force-update", action="store_true", help="allow --update without ADB Nothing OS check")
     args = parser.parse_args()
     root = args.directory.resolve()
     release = load_release(root)
     if args.verify_only:
         verify_images(release, root)
         return
+    if args.check:
+        executable = platform_tools(root)
+        requested = None if args.check == "auto" else args.check
+        serial = choose_serial(executable, requested, allow_adb_reboot=False)
+        fb = Fastboot(serial, executable)
+        check_device(fb, release, allow_low_battery=args.allow_low_battery)
+        print("Device checks passed. No writes performed.")
+        return
     prepare_images(release, root)
     if args.download_only:
         return
     executable = platform_tools(root)
-    requested = args.check or args.install or args.update
-    serial = choose_serial(executable, None if requested in (None, "auto") else requested)
+    requested = args.install or args.update
+    serial = choose_serial(
+        executable,
+        None if requested in (None, "auto") else requested,
+        allow_adb_reboot=True,
+        require_nothing_os=bool(args.update and not args.force_update),
+    )
     fb = Fastboot(serial, executable)
-    if args.check:
-        check_device(fb, release)
-        print("Device checks passed. No writes performed.")
-    else:
-        install(fb, release, root, clean=not bool(args.update))
+    install(fb, release, root, clean=not bool(args.update), allow_low_battery=args.allow_low_battery)
 
 
 if __name__ == "__main__":

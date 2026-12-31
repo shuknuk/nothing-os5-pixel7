@@ -47,7 +47,7 @@ Connect one Pixel 7 by USB. Either leave it in bootloader fastboot, or enable US
 debugging in Android and accept this computer's authorization prompt. Then run:
 
 ```sh
-# Linux
+# Linux / macOS
 python3 flash.py
 ```
 
@@ -59,15 +59,17 @@ py -3 flash.py
 The script downloads the three compressed ROM images, obtains `vbmeta.img` from
 the installer ZIP, verifies the embedded checksums and extracts the images. It
 installs a Zstandard decoder into `.tools/python` and downloads Google's Platform
-Tools 34.0.5 into `.tools`. Python dependencies stay in this folder. That fastboot
-version was used on the development phone; newer fastboot caused USB failures.
+Tools 34.0.5 into `.tools` (SHA-256 verified for Linux, macOS Intel/Apple Silicon,
+and Windows). Python dependencies stay in this folder. That fastboot version was
+used on the development phone; newer fastboot caused USB failures.
 
 Completed downloads are reused; interrupted downloads resume when supported by
 the server. Files remain next to the script unless `--directory PATH` is supplied.
 
 The script selects the only connected phone, or accepts a serial number. With
 an authorized ADB connection, it checks the Pixel model and reboots to the
-bootloader. It checks the firmware and asks you to type
+bootloader. It checks the firmware, verifies battery level (>= 50%), warns if
+Slot B is not marked bootable, and asks you to type
 `ERASE panther DP11.260918.006` before writing or erasing anything.
 
 It then resizes and flashes `system_a`, `system_ext_a` and `product_a` through
@@ -87,7 +89,7 @@ The commands below use `python3`; on Windows replace it with `py -3`.
 ```sh
 python3 flash.py --download-only       # Download, extract and verify; no USB access
 python3 flash.py --verify-only         # Verify local images; no downloads or USB access
-python3 flash.py --check               # Prepare images/tools and check the connected phone
+python3 flash.py --check               # Check connected bootloader device without downloads or writes
 python3 flash.py --install SERIAL      # Select a specific phone; first install wipes data
 python3 flash.py --update              # Update an existing installation of this port
 python3 flash.py --directory PATH      # Choose the image and tool storage folder
@@ -111,8 +113,14 @@ installer had simulated safety tests; the automatic downloader and Windows path
 have not been run on a Windows machine. Review [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 After Android starts, complete setup and check `adb shell getprop sys.boot_completed`
-and `adb shell getenforce`: expected results are `1` and `Enforcing`. Test calls,
-data, cameras, sound and charging before relying on the phone.
+and `adb shell getenforce`: expected results are `1` and `Enforcing`, or run the
+read-only health/battery collector:
+
+```sh
+python3 tools/diag_device.py
+```
+
+Test calls, data, cameras, sound and charging before relying on the phone.
 
 To restore stock, use the matching Google factory package and its included
 instructions. Restoring stock erases data. Never relock with this port installed;

@@ -127,7 +127,10 @@ def main():
                 if digest(target) != entry["compressed_sha256"]:
                     raise ValueError(f"Existing asset differs: {target}")
             else:
-                os.link(source, target)
+                try:
+                    os.link(source, target)
+                except OSError:
+                    shutil.copyfile(source, target)
             if target.stat().st_size >= 2 * 1024**3:
                 raise ValueError(f"GitHub asset too large: {target}")
             downloads[target.name] = entry["compressed_sha256"]
@@ -150,7 +153,10 @@ def main():
         if args.pixel_camera:
             apk = args.output / "PixelCamera-9.8.102-panther.apk"
             if not apk.exists():
-                os.link(args.pixel_camera, apk)
+                try:
+                    os.link(args.pixel_camera, apk)
+                except OSError:
+                    shutil.copyfile(args.pixel_camera, apk)
             if digest(apk) != digest(args.pixel_camera):
                 raise ValueError("Pixel Camera asset differs")
             apk.with_name(apk.name + ".sha256").write_text(f"{digest(apk)}  {apk.name}\n")

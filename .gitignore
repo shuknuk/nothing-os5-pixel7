@@ -1,6 +1,9 @@
 # Images, signing keys and device logs stay local.
 /*
 !/.gitignore
+!/AGENTS.md
+!/.agents/
+!/notes/
 !/README.md
 !/FLASHING.md
 !/KNOWN_ISSUES.md
@@ -10,7 +13,10 @@
 !/tests/
 /tools/*
 !/tools/package_release.py
+!/tools/diag_device.py
 /tests/*
 !/tests/test_flash.py
+!/tests/test_package_release.py
+!/tests/test_diag_device.py
 __pycache__/
 *.pyc

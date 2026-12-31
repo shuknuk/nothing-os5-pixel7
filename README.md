@@ -7,7 +7,7 @@ Download [flash.py](https://github.com/riffifi/nothing-os5-pixel7/releases/downl
 into an empty folder and run it with Python 3.11+:
 
 ```sh
-# Linux
+# Linux / macOS
 python3 flash.py
 ```
 
@@ -20,7 +20,7 @@ The script downloads the ROM, Platform Tools and its decompression dependency,
 verifies the images, finds the phone and installs the port after confirmation.
 If USB debugging is authorized, it can reboot the phone to the bootloader.
 An unlocked bootloader and the matching Google firmware are still required.
-See [FLASHING.md](FLASHING.md) for Windows USB drivers and installation details.
+See [FLASHING.md](FLASHING.md) for Windows USB drivers, macOS notes, and installation details.
 
 ## Features
 
