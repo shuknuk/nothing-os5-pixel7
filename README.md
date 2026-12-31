@@ -4,6 +4,8 @@ Experimental **Nothing OS 5.0 (Android 17)** port for **Google Pixel 7 (`panther
 
 > [!WARNING]
 > **Pixel 7 (`panther`) only.** Requires Google's Android 17 **`DP11.260918.006`** base firmware and an **unlocked bootloader** (which must remain unlocked). First installation **erases all user data**. Play Integrity, Google Wallet, and banking apps are not guaranteed.
+>
+> **Flash at your own risk.** This is an experimental port provided as-is without warranty. The maintainer is not responsible for bricked devices, bootloops, dead SD/storage, data loss, or voided warranties. Always back up your data first.
 
 ## Screenshots (`v29`)
 
