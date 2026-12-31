@@ -1,4 +1,4 @@
-# Known issues — release 27
+# Known issues — release 28
 
 | Area | Status |
 | --- | --- |
@@ -9,7 +9,7 @@
 | Essential Space | Double back tap capture works. Triple back tap too |
 | NFC | Works |
 | Wireless charging | Battery Share was tested with a charging receiver |
-| Battery | Background crash/retry loops were fixed. Battery endurance has not been measured. |
+| Battery | Release 28 eliminates Qualcomm `IPerf`, `servicetracker`, and Nothing `IStability` retry/SELinux denial storms and trims unused Qualcomm/Glyph Doze allowlists. Long-term idle endurance still needs measurement. |
 | OTA | No update service. Install updates through fastboot. |
 | Play Store | Compatibility varies by app. Payments, device certification and integrity checks are not guaranteed. |
 

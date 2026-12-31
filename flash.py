@@ -46,9 +46,9 @@ PLATFORM_TOOLS = {
     },
 }
 
-REPOSITORY = "riffifi/nothing-os5-pixel7"
+REPOSITORY = "shuknuk/nothing-os5-pixel7"
 RELEASE_DATA = {'name': 'Nothing OS 5.0 for Pixel 7',
- 'version': '27',
+ 'version': '28',
  'status': 'experimental',
  'device': 'panther',
  'base_build': 'DP11.260918.006',
@@ -58,11 +58,11 @@ RELEASE_DATA = {'name': 'Nothing OS 5.0 for Pixel 7',
  'images': [{'file': 'system.img',
              'partition': 'system_a',
              'size': 1879175168,
-             'sha256': '7ec4f42c6f524d827e808a0da088719fa6d8076e96717b326dc7cd69d15f50ee'},
+             'sha256': '4eaa19073ca1978a1987ba9e1ac3a9a1c726ac6961b59ad7c0bbc7cd6735255f'},
             {'file': 'system_ext.img',
              'partition': 'system_ext_a',
              'size': 1436680192,
-             'sha256': '0f3965972d182987e0df6586948ae576b7e71cc005271f8edbf367a7b6f3c33f'},
+             'sha256': '79053029d01ca45f356445b7f68b80eeae7a0df2ac4df7eb8d39d49bced24b0c'},
             {'file': 'product.img',
              'partition': 'product_a',
              'size': 3985092608,
@@ -73,15 +73,15 @@ RELEASE_DATA = {'name': 'Nothing OS 5.0 for Pixel 7',
              'sha256': 'e2816555dd931ba574c86ce33f7208a64117cdf754cc043762b7bf3fc9840a71'}],
  'validation': {'boot': 'verified on one Pixel 7',
                 'selinux': 'Enforcing',
-                'clean_install': 'not tested on a second device',
+                'clean_install': 'v27 verified clean install; v28 verified dirty update over v27',
                 'ota': False}}
-COMPRESSED = {'system.img.zst': {'sha256': '4fbe4da2c3e3fe384e915365e50179e3bd5d7eacd92c6d7b6f4287f4ab5d8ee3',
-                    'size': 1102520146},
- 'system_ext.img.zst': {'sha256': '572e90ee48219d18632f56f61548de8420252b1e19a913f36d4537302b767558',
-                        'size': 601071673},
+COMPRESSED = {'system.img.zst': {'sha256': '96709affd9be674797d55157aa9c34817024f2e00b1a5d763ba1aa44e85d5e28',
+                    'size': 1002900868},
+ 'system_ext.img.zst': {'sha256': '16138e67dc3f173ae7f4882033a903298c90efb810baebb5c9d407d301cbf450',
+                        'size': 525932027},
  'product.img.zst': {'sha256': 'd7754a77b33e253db4bd29f736e306797918a40393fe2d5ac116c2332738d61a',
                      'size': 1965301839}}
-DOWNLOADS = "https://github.com/" + REPOSITORY + "/releases/download/v27/"
+DOWNLOADS = "https://github.com/" + REPOSITORY + "/releases/download/v28/"
 
 
 
@@ -283,7 +283,7 @@ def download(url, path, sha256=None, size=None):
     partial = path.with_name(path.name + ".part")
     for attempt in range(3):
         offset = partial.stat().st_size if partial.exists() else 0
-        headers = {"User-Agent": "Pixel7-ROM-Installer/27"}
+        headers = {"User-Agent": "Pixel7-ROM-Installer/28"}
         if offset:
             headers["Range"] = f"bytes={offset}-"
         try:
@@ -383,7 +383,7 @@ def zstandard_module(root):
     # Bootstrap pip from its wheel so Linux/macOS do not need pip/venv system packages.
     pip_version = "25.3"
     request = urllib.request.Request(f"https://pypi.org/pypi/pip/{pip_version}/json",
-                                     headers={"User-Agent": "Pixel7-ROM-Installer/27"})
+                                     headers={"User-Agent": "Pixel7-ROM-Installer/28"})
     with urllib.request.urlopen(request, timeout=60) as response:
         info = json.load(response)
     wheel = next(item for item in info["urls"] if item["filename"].endswith("py3-none-any.whl"))

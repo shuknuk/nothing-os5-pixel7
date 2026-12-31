@@ -14,9 +14,11 @@
 /tools/*
 !/tools/package_release.py
 !/tools/diag_device.py
+!/tools/patch_rom.py
 /tests/*
 !/tests/test_flash.py
 !/tests/test_package_release.py
 !/tests/test_diag_device.py
+!/tests/test_patch_rom.py
 __pycache__/
 *.pyc

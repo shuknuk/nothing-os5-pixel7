@@ -1,4 +1,4 @@
-# Installation — release 27
+# Installation — release 28
 
 For Pixel 7 (`panther`) only. **First installation erases all phone data.**
 Keep the bootloader unlocked while this port is installed.
@@ -32,7 +32,7 @@ the factory base or unlock the bootloader.
 
 ## Automatic installation
 
-Download [flash.py](https://github.com/riffifi/nothing-os5-pixel7/releases/download/v27/flash.py)
+Download [flash.py](https://github.com/shuknuk/nothing-os5-pixel7/releases/download/v28/flash.py)
 into an empty writable folder. Install Python 3.11+ from
 [python.org](https://www.python.org/downloads/) if needed. Allow about 11 GiB of
 free space for the compressed downloads, extracted images and tools.

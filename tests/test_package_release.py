@@ -21,8 +21,9 @@ class PackageReleaseTests(unittest.TestCase):
             cand = tmp_path / "cand.json"
             vbmeta = tmp_path / "vbmeta.img"
             vbmeta.write_bytes(b"0" * 12288)
+            version = json.loads((ROOT / "release.json").read_text())["version"]
             cand.write_text(json.dumps({
-                "revision": "27",
+                "revision": version,
                 "runtime_boot_verified": False,
                 "runtime_selinux": "Permissive",
                 "images": [],
