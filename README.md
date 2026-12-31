@@ -1,9 +1,15 @@
 # Nothing OS 5.0 for Pixel 7 (`panther`)
 
-Experimental **Nothing OS 5.0 (Android 17)** port for **Google Pixel 7 (`panther`)**, forked from [`riffifi/nothing-os5-pixel7`](https://github.com/riffifi/nothing-os5-pixel7) (`v27`).
+Experimental **Nothing OS 5.0 (Android 17)** port for **Google Pixel 7 (`panther`)**, forked from [`riffifi/nothing-os5-pixel7`](https://github.com/riffifi/nothing-os5-pixel7) (`v27`) and maintained by [`shuknuk`](https://github.com/shuknuk).
 
 > [!WARNING]
 > **Pixel 7 (`panther`) only.** Requires Google's Android 17 **`DP11.260918.006`** base firmware and an **unlocked bootloader** (which must remain unlocked). First installation **erases all user data**. Play Integrity, Google Wallet, and banking apps are not guaranteed.
+
+## Screenshots (`v29`)
+
+| Home Screen | Quick Settings | App Drawer | About Phone |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/home.png" width="210" alt="Nothing OS 5.0 Home Screen on Pixel 7" /> | <img src="docs/screenshots/quick_settings.png" width="210" alt="Quick Settings on Pixel 7" /> | <img src="docs/screenshots/app_drawer.png" width="210" alt="App Drawer on Pixel 7" /> | <img src="docs/screenshots/about_phone.png" width="210" alt="About Phone showing Pixel 7" /> |
 
 ## Quick Start
 
@@ -55,14 +61,14 @@ Read [KNOWN_ISSUES.md](KNOWN_ISSUES.md) before installing.
 This repository contains installer, patching, diagnostic, and packaging tools (not full AOSP source). Binary images and device logs stay local under `.local/`.
 
 ```sh
-# Run unit tests (31 mocked tests, zero USB/device access)
+# Run unit tests (32 mocked tests, zero USB/device access)
 python3 -m unittest discover -s tests -v
 
-# Apply reproducible v28 patches to verified v27 system.img / system_ext.img
-python3 tools/patch_rom.py --input . --output .local/patched --compress
+# Apply reproducible v29 patches to verified v27/v28 images
+python3 tools/patch_rom.py --input . --output .local/patched
 
 # Package verified GitHub release assets (< 2 GiB per file)
-python3 tools/package_release.py --candidate .local/candidate-v28.json \
+python3 tools/package_release.py --candidate .local/candidate-v29.json \
   --vbmeta vbmeta.img --github-only
 ```
 
