@@ -1,6 +1,6 @@
 {
   "name": "Nothing OS 5.0 for Pixel 7",
-  "version": "28",
+  "version": "29",
   "status": "experimental",
   "device": "panther",
   "base_build": "DP11.260918.006",
@@ -12,7 +12,7 @@
       "file": "system.img",
       "partition": "system_a",
       "size": 1879175168,
-      "sha256": "4eaa19073ca1978a1987ba9e1ac3a9a1c726ac6961b59ad7c0bbc7cd6735255f"
+      "sha256": "0048cea5a5dfeba7cf46881c1655b18874fbaa2e1461c7835eb0f0900ca71b8c"
     },
     {
       "file": "system_ext.img",
@@ -24,7 +24,7 @@
       "file": "product.img",
       "partition": "product_a",
       "size": 3985092608,
-      "sha256": "9a0b49a278b51ca4f559c5b90024003cb0766ac6575252f84f2b372141d414d2"
+      "sha256": "f291ad8d8a2aea0ca91b37481f7a8f7b5c88722d591c7a7f7f93b3cf1f1bfd03"
     },
     {
       "file": "vbmeta.img",
@@ -36,7 +36,7 @@
   "validation": {
     "boot": "verified on one Pixel 7",
     "selinux": "Enforcing",
-    "clean_install": "v27 verified clean install; v28 verified dirty update over v27",
+    "clean_install": "v27 verified clean install; v28/v29 verified dirty update",
     "ota": false
   }
 }

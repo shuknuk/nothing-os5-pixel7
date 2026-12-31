@@ -89,6 +89,18 @@ class PatchRomTests(unittest.TestCase):
                 self.assertEqual(zf.getinfo("classes2.dex").compress_type, zipfile.ZIP_STORED)
                 self.assertEqual(zf.getinfo("res.xml").compress_type, zipfile.ZIP_DEFLATED)
 
+    def test_patch_brightness_mapping_and_build_prop(self):
+        smali = "before\n" + patch_rom.OLD_BACKLIGHT_ARRAY + "\nafter\n"
+        patched = patch_rom.patch_brightness_mapping_smali(smali)
+        self.assertIn(patch_rom.PIXEL7_BACKLIGHT_ARRAY, patched)
+        self.assertEqual(patch_rom.patch_brightness_mapping_smali(patched), patched)
+
+        prop = "ro.build.user=nothing\nro.build.display.id=C5.0-260924-2115\n"
+        patched_prop = patch_rom.patch_build_prop(prop)
+        self.assertIn("ro.build.user=shuknuk\n", patched_prop)
+        self.assertIn("ro.build.display.id=C5.0-260924-2115-v29-shuknuk\n", patched_prop)
+        self.assertIn("ro.product.brand_device_name=Pixel 7\n", patched_prop)
+
 
 if __name__ == "__main__":
     unittest.main()

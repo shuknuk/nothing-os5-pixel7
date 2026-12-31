@@ -7,7 +7,7 @@ Experimental **Nothing OS 5.0 (Android 17)** port for **Google Pixel 7 (`panther
 
 ## Quick Start
 
-Download [flash.py](https://github.com/shuknuk/nothing-os5-pixel7/releases/download/v28/flash.py) into an empty folder and run it with Python 3.11+ (supports **Linux**, **macOS Intel & Apple Silicon**, and **Windows**):
+Download [flash.py](https://github.com/shuknuk/nothing-os5-pixel7/releases/download/v29/flash.py) into an empty folder and run it with Python 3.11+ (supports **Linux**, **macOS Intel & Apple Silicon**, and **Windows**):
 
 ```sh
 # Linux / macOS
@@ -23,23 +23,14 @@ The installer downloads the verified images, Google Platform Tools `34.0.5`, and
 
 ---
 
-## What's New in Release 28
+## What's New in Release 29
 
-- **Silenced Qualcomm & missing-hardware retry storms (offline ext4 patches via [`tools/patch_rom.py`](tools/patch_rom.py)):**
-  - Short-circuited Qualcomm `IPerf` AIDL/HIDL probes in `system_ext/lib64/libqti-perfd-client_system.so`.
-  - Guarded `ActivityRecord` `servicetracker` and `NtDevicePolicyEngine` `IStability` lookups in `system/framework/services.jar`.
-  - Guarded `NtCharge` `IStability` retry loops in `system/framework/nt-services.jar`.
-  - Trimmed unused Qualcomm & Glyph `<allow-in-power-save>` Doze bypasses in `sysconfig`.
-- **Verified Before vs. After on `panther` (`SELinux Enforcing`):**
-  - `ActivityTaskManager: Unable to get servicetracker HAL instance`: `2,846` → **`0`**
-  - `IPerf` SELinux `avc: denied`: `1,717` → **`0`**
-  - `Perf HAL Service 2.2 is not available`: `707` → **`0`**
-  - `NtCharge: initStabilityAIDL failed`: `60` → **`0`**
-  - Total `avc: denied` entries in `logcat`: `2,385` → **`521`**
-- **Installer & Diagnostics Hardening:**
-  - Added macOS (`arm64` / `x86_64`) Platform Tools `34.0.5` support with pinned SHA-256 checksums.
-  - Added pre-flash battery, Slot B lifeline, `super` capacity, and `--update` OS guards in [`flash.py`](flash.py).
-  - Added read-only ADB health/battery/thermal collector [`tools/diag_device.py`](tools/diag_device.py) with `logcat` & `thermalservice` fallbacks on non-rooted `user` builds.
+- **Calibrated Auto-Brightness Curve for Pixel 7 (`services.jar` `BrightnessMappingStrategy`):**
+  - Replaced Nothing's donor curve (which mapped indoor lux 25–150 to 308–357 nits on Pixel 7's 1000-nit linear panel) with a calibrated linear-nit curve (`~12 nits` dark, `~70 nits` dim room, `~90 nits` at 150 lux, `~900 nits` outdoors at 4500 lux).
+- **Device & Maintainer Metadata:**
+  - Updated `ro.product.brand_device_name=Pixel 7` and `ro.build.user=shuknuk` across `system` and `product` props.
+- **Includes all Release 28 fixes:**
+  - Silenced Qualcomm `IPerf`, `servicetracker`, and Nothing `IStability` retry/SELinux denial storms (`avc: denied` reduced from `2,385` to `~488`, `service_exits_recent=0`), trimmed unused Qualcomm/Glyph Doze allowlists, hardened `flash.py` (macOS `arm64`/`x86_64`, battery/Slot B/super/--update checks), and added [`tools/diag_device.py`](tools/diag_device.py).
 
 ---
 
@@ -52,11 +43,11 @@ The installer downloads the verified images, Google Platform Tools `34.0.5`, and
 
 Read [KNOWN_ISSUES.md](KNOWN_ISSUES.md) before installing.
 
-## Release Assets (`v28`)
+## Release Assets (`v29`)
 
 - `flash.py` & `flash.py.sha256` — standalone automatic downloader and installer.
 - `system.img.zst`, `system_ext.img.zst`, `product.img.zst` — compressed Slot A partition images (`< 2 GiB` each).
-- `nothing-os5-panther-v28-installer.zip` — `vbmeta.img`, checksums, and docs.
+- `nothing-os5-panther-v29-installer.zip` — `vbmeta.img`, checksums, and docs.
 - `SHA256SUMS.downloads` — SHA-256 checksums for the release downloads.
 
 ## Development, Testing & Reproducible Patching

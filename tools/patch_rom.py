@@ -55,6 +55,48 @@ UNUSED_GLYPH_PKGS = {
     "com.nothing.glyphnotification",
 }
 
+# Calibrated Pixel 7 (panther) 1000-nit linear backlight curve (out of 4095)
+# replacing Nothing donor gamma-curve values in BrightnessMappingStrategy :array_1
+OLD_BACKLIGHT_ARRAY = """    :array_1
+    .array-data 4
+        0x15e
+        0x190
+        0x230
+        0x352
+        0x4ec
+        0x564
+        0x5b4
+        0x672
+        0x712
+        0x776
+        0x83e
+        0x8f2
+        0x9b0
+        0xb18
+        0xb9a
+        0xdbb
+    .end array-data"""
+
+PIXEL7_BACKLIGHT_ARRAY = """    :array_1
+    .array-data 4
+        0x31
+        0x41
+        0x5a
+        0x8b
+        0x11f
+        0x158
+        0x171
+        0x214
+        0x2e1
+        0x35c
+        0x451
+        0x570
+        0x6e0
+        0x9eb
+        0xc00
+        0xe66
+    .end array-data"""
+
 PANTHER_GUARD_VOID = """    const-string/jumbo v0, "panther"
 
     sget-object v1, Landroid/os/Build;->DEVICE:Ljava/lang/String;
@@ -159,6 +201,40 @@ def patch_nt_charge_smali(smali_text):
     """Skip missing Nothing IStability AIDL lookup and retry loop in NtCharge on panther."""
     patched = _insert_method_guard(smali_text, ".method private n0()Z", PANTHER_GUARD_FALSE)
     return _insert_method_guard(patched, ".method private o0(I)V", PANTHER_GUARD_VOID)
+
+
+def patch_brightness_mapping_smali(smali_text):
+    """Replace Nothing donor backlight curve with calibrated Pixel 7 1000-nit linear values."""
+    if PIXEL7_BACKLIGHT_ARRAY in smali_text:
+        return smali_text
+    if OLD_BACKLIGHT_ARRAY not in smali_text:
+        raise ValueError("Expected Nothing donor :array_1 backlight table not found in BrightnessMappingStrategy.smali")
+    return smali_text.replace(OLD_BACKLIGHT_ARRAY, PIXEL7_BACKLIGHT_ARRAY, 1)
+
+
+def patch_build_prop(prop_text, display_id="C5.0-260924-2115-v29-shuknuk", build_user="shuknuk", brand_device_name="Pixel 7"):
+    """Update display ID, build user, and brand device name in build.prop."""
+    updates = {
+        "ro.build.display.id": display_id,
+        "ro.build.user": build_user,
+        "ro.product.brand_device_name": brand_device_name,
+    }
+    seen = set()
+    out_lines = []
+    for line in prop_text.splitlines(keepends=True):
+        stripped = line.rstrip("\r\n")
+        if "=" in stripped and not stripped.lstrip().startswith("#"):
+            key, _ = stripped.split("=", 1)
+            if key in updates:
+                newline = line[len(stripped):] or "\n"
+                out_lines.append(f"{key}={updates[key]}{newline}")
+                seen.add(key)
+                continue
+        out_lines.append(line)
+    for key, val in updates.items():
+        if key not in seen:
+            out_lines.append(f"{key}={val}\n")
+    return "".join(out_lines)
 
 
 def clean_sysconfig_xml(xml_text, drop_packages):
@@ -266,7 +342,7 @@ def rebuild_patched_jar(apktool, jar_path, smali_edits, work_dir, out_jar):
     repack_jar_replace_entries(jar_path, replacements, out_jar)
 
 
-def run_patch(input_dir, output_dir, e2fsprogs_dir=None, compress=False):
+def run_patch(input_dir, output_dir, e2fsprogs_dir=None, compress=False, verify_release=True):
     release = json.loads((ROOT / "release.json").read_text())
     expected_imgs = {i["file"]: i for i in release["images"]}
 
@@ -278,30 +354,37 @@ def run_patch(input_dir, output_dir, e2fsprogs_dir=None, compress=False):
 
     src_sys = input_dir / "system.img"
     src_ext = input_dir / "system_ext.img"
-    for img in (src_sys, src_ext):
+    src_prod = input_dir / "product.img"
+    for img in (src_sys, src_ext, src_prod):
         meta = expected_imgs[img.name]
         if not img.exists():
             raise ValueError(f"Missing input image: {img}")
-        if img.stat().st_size != meta["size"] or file_sha256(img) != meta["sha256"]:
-            raise ValueError(f"Input {img.name} does not match unmodified release.json v{release['version']}")
+        if verify_release and (img.stat().st_size != meta["size"] or file_sha256(img) != meta["sha256"]):
+            raise ValueError(f"Input {img.name} does not match release.json v{release['version']}")
 
     output_dir.mkdir(parents=True, exist_ok=True)
     out_sys = output_dir / "system.img"
     out_ext = output_dir / "system_ext.img"
+    out_prod = output_dir / "product.img"
     print(f"Copying source images to {output_dir}...", flush=True)
     shutil.copyfile(src_sys, out_sys)
     shutil.copyfile(src_ext, out_ext)
+    shutil.copyfile(src_prod, out_prod)
 
     with tempfile.TemporaryDirectory(prefix="nos5-patch-") as tmp:
         work = Path(tmp)
 
-        # 1. Patch system_ext.img
+        # 1. Patch system_ext.img (idempotent if already v28)
         so_orig = work / "libqti-perfd-client_system.so"
-        so_orig.write_bytes(debugfs_read(debugfs, out_ext, "lib64/libqti-perfd-client_system.so"))
-        so_patched = work / "libqti-perfd-client_system.so.patched"
-        so_patched.write_bytes(patch_libqti_perfd_client(so_orig.read_bytes()))
-        debugfs_replace_file(debugfs, out_ext, "lib64/libqti-perfd-client_system.so", so_patched)
-        print("Patched system_ext: lib64/libqti-perfd-client_system.so", flush=True)
+        so_bytes = debugfs_read(debugfs, out_ext, "lib64/libqti-perfd-client_system.so")
+        if so_bytes[0x0D4E4:0x0D4E4 + len(ARM64_RET0_BTI)] != ARM64_RET0_BTI:
+            so_orig.write_bytes(so_bytes)
+            so_patched = work / "libqti-perfd-client_system.so.patched"
+            so_patched.write_bytes(patch_libqti_perfd_client(so_orig.read_bytes()))
+            debugfs_replace_file(debugfs, out_ext, "lib64/libqti-perfd-client_system.so", so_patched)
+            print("Patched system_ext: lib64/libqti-perfd-client_system.so", flush=True)
+        else:
+            print("system_ext: lib64/libqti-perfd-client_system.so already patched", flush=True)
 
         for rel, drops in (
             ("etc/sysconfig/qti_whitelist_system_ext.xml", UNUSED_QTI_SYSTEM_EXT_PKGS),
@@ -309,18 +392,26 @@ def run_patch(input_dir, output_dir, e2fsprogs_dir=None, compress=False):
         ):
             xml_text = debugfs_read(debugfs, out_ext, rel).decode("utf-8")
             cleaned, count = clean_sysconfig_xml(xml_text, drops)
-            local_xml = work / Path(rel).name
-            local_xml.write_text(cleaned)
-            debugfs_replace_file(debugfs, out_ext, rel, local_xml)
-            print(f"Patched system_ext: {rel} (removed {count} power-save entries)", flush=True)
+            if count:
+                local_xml = work / Path(rel).name
+                local_xml.write_text(cleaned)
+                debugfs_replace_file(debugfs, out_ext, rel, local_xml)
+            print(f"system_ext: {rel} (removed {count} power-save entries)", flush=True)
 
         # 2. Patch system.img
         qti_xml = debugfs_read(debugfs, out_sys, "system/etc/sysconfig/qti_whitelist.xml").decode("utf-8")
         qti_cleaned, qti_count = clean_sysconfig_xml(qti_xml, UNUSED_QTI_SYSTEM_PKGS)
-        local_qti_xml = work / "qti_whitelist.xml"
-        local_qti_xml.write_text(qti_cleaned)
-        debugfs_replace_file(debugfs, out_sys, "system/etc/sysconfig/qti_whitelist.xml", local_qti_xml)
-        print(f"Patched system: system/etc/sysconfig/qti_whitelist.xml (removed {qti_count} power-save entries)", flush=True)
+        if qti_count:
+            local_qti_xml = work / "qti_whitelist.xml"
+            local_qti_xml.write_text(qti_cleaned)
+            debugfs_replace_file(debugfs, out_sys, "system/etc/sysconfig/qti_whitelist.xml", local_qti_xml)
+        print(f"system: system/etc/sysconfig/qti_whitelist.xml (removed {qti_count} power-save entries)", flush=True)
+
+        sys_prop = debugfs_read(debugfs, out_sys, "system/build.prop").decode("utf-8")
+        sys_prop_patched = work / "system_build.prop"
+        sys_prop_patched.write_text(patch_build_prop(sys_prop))
+        debugfs_replace_file(debugfs, out_sys, "system/build.prop", sys_prop_patched)
+        print("Patched system: system/build.prop", flush=True)
 
         services_in = work / "services.jar"
         services_in.write_bytes(debugfs_read(debugfs, out_sys, "system/framework/services.jar"))
@@ -331,6 +422,7 @@ def run_patch(input_dir, output_dir, e2fsprogs_dir=None, compress=False):
             {
                 "smali_classes3/com/android/server/wm/ActivityRecord.smali": patch_activity_record_smali,
                 "smali_classes2/com/android/server/devicepolicy/NtDevicePolicyEngine.smali": patch_nt_device_policy_engine_smali,
+                "smali_classes2/com/android/server/display/BrightnessMappingStrategy.smali": patch_brightness_mapping_smali,
             },
             work,
             services_out,
@@ -351,7 +443,14 @@ def run_patch(input_dir, output_dir, e2fsprogs_dir=None, compress=False):
         debugfs_replace_file(debugfs, out_sys, "system/framework/nt-services.jar", nt_out)
         print(f"Patched system: system/framework/nt-services.jar ({nt_out.stat().st_size:,} bytes)", flush=True)
 
-    for img in (out_sys, out_ext):
+        # 3. Patch product.img build.prop (About Phone display ID, user, Pixel 7 device name)
+        prod_prop = debugfs_read(debugfs, out_prod, "etc/build.prop").decode("utf-8")
+        prod_prop_patched = work / "product_build.prop"
+        prod_prop_patched.write_text(patch_build_prop(prod_prop))
+        debugfs_replace_file(debugfs, out_prod, "etc/build.prop", prod_prop_patched)
+        print("Patched product: etc/build.prop", flush=True)
+
+    for img in (out_sys, out_ext, out_prod):
         subprocess.run([e2fsck, "-n", str(img)], check=True)
         print(f"e2fsck -n OK: {img.name} ({img.stat().st_size:,} bytes, sha256={file_sha256(img)})", flush=True)
         if compress:
@@ -364,12 +463,19 @@ def run_patch(input_dir, output_dir, e2fsprogs_dir=None, compress=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", type=Path, default=ROOT, help="directory containing verified v27 system.img and system_ext.img")
+    parser.add_argument("--input", type=Path, default=ROOT, help="directory containing verified system.img, system_ext.img, and product.img")
     parser.add_argument("--output", type=Path, default=ROOT / ".local" / "patched", help="output directory for patched images")
     parser.add_argument("--e2fsprogs", type=Path, help="directory containing debugfs and e2fsck")
     parser.add_argument("--compress", action="store_true", help="also write zstd -19 archives and validate < 2 GiB cap")
+    parser.add_argument("--skip-release-verify", action="store_true", help="allow patching custom/base images without matching release.json")
     args = parser.parse_args()
-    run_patch(args.input.resolve(), args.output.resolve(), e2fsprogs_dir=args.e2fsprogs, compress=args.compress)
+    run_patch(
+        args.input.resolve(),
+        args.output.resolve(),
+        e2fsprogs_dir=args.e2fsprogs,
+        compress=args.compress,
+        verify_release=not args.skip_release_verify,
+    )
 
 
 if __name__ == "__main__":
